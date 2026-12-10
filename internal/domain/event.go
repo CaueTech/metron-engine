@@ -16,7 +16,8 @@ const (
 	MaxEventType
 )
 
-// IsValid valida se o tipo de evento está dentro das categorias discretas válidas
+// IsValid validates if the EventyType is within the determined range define by the consts/iota (above in this module)
+
 func (t EventType) IsValid() bool {
 	return t > EventTypeUnknown && t < MaxEventType
 }
@@ -29,7 +30,7 @@ type Event struct {
 }
 
 // New Event instance with internal fields
-func NewEvent(id, sourceID uuid.UUID, eventType EventType, timestamp time.Time) *Event {
+func NewEvent(id uuid.UUID, sourceID uuid.UUID, eventType EventType, timestamp time.Time) *Event {
 	return &Event{
 		id:        id,
 		sourceID:  sourceID,

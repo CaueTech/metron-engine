@@ -21,9 +21,10 @@ var (
 	ErrNullEvent        = errors.New("event cannot be nil")
 	ErrNullPayload      = errors.New("payload cannot be nil")
 	ErrUnmarshal        = errors.New("couldn't convert bytes to event object")
+	ErrNullAlert		= errors.New("alert cannot be nil")
 )
 
-func Serialize(event *domain.Event) ([]byte, error) {
+func SerializeEvent(event *domain.Event) ([]byte, error) {
 	if event == nil {
 		return nil, ErrNullEvent
 	}
@@ -41,7 +42,21 @@ func Serialize(event *domain.Event) ([]byte, error) {
 	return protobuf.Marshal(protoEvent)
 }
 
-func Deserialize(payload []byte) (*domain.Event, error) {
+func SerializeAlert(alert *domain.Alert) ([]byte, error){
+	if alert == nil{
+		return nil, ErrNullAlert
+	}
+
+	protoAlert := &proto.Alert{
+		Id: alert.ID().String(),
+		SourceId: alert.SourceID().String(),
+		TimestampUnixMs: alert.Timestamp().UnixMilli(),
+	}
+
+	return protobuf.Marshal(protoAlert);
+}
+
+func DeserializeEvent(payload []byte) (*domain.Event, error) {
 	if payload == nil {
 		return nil, ErrNullPayload
 	}
@@ -63,3 +78,22 @@ func Deserialize(payload []byte) (*domain.Event, error) {
 	return domain.NewEvent(eventID, sourceID, eventType, timestamp), nil
 }
 
+func DeserializeAlert(payload []byte) (*domain.Alert, error){
+	if payload == nil{
+		return nil, ErrNullPayload
+	}
+
+	var protoMsg proto.Alert
+
+	if err := protobuf.Unmarshal(payload, &protoMsg); err !=nil{
+		return nil, fmt.Errorf("%w: %v", ErrUnmarshal, err)
+	}
+
+	eventID, _ := uuid.Parse(protoMsg.GetId())
+
+	sourceID, _ := uuid.Parse(protoMsg.GetSourceId())
+
+	timestamp := time.UnixMilli(protoMsg.GetTimestampUnixMs()).UTC()
+
+	return domain.NewAlert(eventID, sourceID, timestamp), nil
+}

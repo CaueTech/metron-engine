@@ -44,7 +44,7 @@ func NewPublisherAdapter(brokers []string, topic string) *PublisherAdapter {
 }
 
 func (k *PublisherAdapter) Publish(ctx context.Context, event *domain.Event) error {
-	bytes, err := serial.Serialize(event)
+	bytes, err := serial.SerializeEvent(event)
 	if err != nil {
 		return err
 	}
