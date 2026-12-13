@@ -18,3 +18,11 @@ type EventConsumer interface {
 type EventPublisher interface {
 	Publish(ctx context.Context, event *Event) error
 }
+
+type AlertPublisher interface{
+	Publish(ctx context.Context, alert *Alert) error
+}
+
+type DLQPublisher interface{
+	Publish(ctx context.Context, dlq *DLQ) error
+}

@@ -3,8 +3,8 @@ package kafka
 import (
 	"context"
 	"errors"
-	"time"
 	"fmt"
+	"time"
 
 	"github.com/CaueTech/metron-engine/internal/domain"
 	"github.com/CaueTech/metron-engine/internal/infra/serial"
@@ -12,38 +12,89 @@ import (
 )
 
 var (
-	ErrWriterPublish = errors.New("Writing error ocurred while trying to publishing an event to Kafka")
-	ErrWriterClose = errors.New("Couldn't close the kafka writer properly")
+	ErrWriterPublish = errors.New("writing error occurred while trying to publish a message to Kafka")
+	ErrWriterClose   = errors.New("couldn't close the kafka writer properly")
+	ErrNullDLQ       = errors.New("dlq message cannot be nil")
 )
 
-// Compile-time check to ensure PublisherAdapter satisfies domain.EventPublisher.
-var _ domain.EventPublisher = (*PublisherAdapter)(nil)
+// Compile-time checks to ensure each adapter satisfies its domain port.
+var (
+	_ domain.EventPublisher = (*EventPublisher)(nil)
+	_ domain.AlertPublisher = (*AlertPublisher)(nil)
+	_ domain.DLQPublisher   = (*DLQPublisher)(nil)
+)
 
-// Wrapper to enable an Adapter when working with the generator package
-type PublisherAdapter struct {
-	writer *kafka.Writer
+// Internal interface satisfied by *kafka.Writer in production and by fakes in unit tests.
+type messageWriter interface {
+	WriteMessages(ctx context.Context, msgs ...kafka.Message) error
+	Close() error
 }
 
-func newKafkaWriter(brokers []string, topic string) *kafka.Writer {
+type basePublisher struct {
+	writer messageWriter
+}
+
+type EventPublisher struct {
+	*basePublisher
+}
+
+type AlertPublisher struct {
+	*basePublisher
+}
+
+type DLQPublisher struct {
+	*basePublisher
+}
+
+func newKafkaWriter(brokers []string, topic string, acks kafka.RequiredAcks) *kafka.Writer {
 	return &kafka.Writer{
-		// Here the brokers are unpacked in case it contains more than one element.
-		Addr:  kafka.TCP(brokers...),
-		Topic: topic,
-		// Hash partitions deterministically by message Key (SourceID), preserving
-		// per-source ordering and enabling partitioned stateful aggregation.
+		Addr:         kafka.TCP(brokers...),
+		Topic:        topic,
 		Balancer:     &kafka.Hash{},
-		RequiredAcks: kafka.RequireOne,
+		RequiredAcks: acks,
 		WriteTimeout: 10 * time.Second,
 	}
 }
 
-func NewPublisherAdapter(brokers []string, topic string) *PublisherAdapter {
-	return &PublisherAdapter{
-		writer: newKafkaWriter(brokers, topic),
+func NewEventPublisher(brokers []string, topic string) *EventPublisher {
+	return &EventPublisher{
+		basePublisher: &basePublisher{
+			writer: newKafkaWriter(brokers, topic, kafka.RequireOne),
+		},
 	}
 }
 
-func (k *PublisherAdapter) Publish(ctx context.Context, event *domain.Event) error {
+func NewAlertPublisher(brokers []string, topic string) *AlertPublisher {
+	return &AlertPublisher{
+		basePublisher: &basePublisher{
+			writer: newKafkaWriter(brokers, topic, kafka.RequireAll),
+		},
+	}
+}
+
+func NewDLQPublisher(brokers []string, topic string) *DLQPublisher {
+	return &DLQPublisher{
+		basePublisher: &basePublisher{
+			writer: newKafkaWriter(brokers, topic, kafka.RequireAll),
+		},
+	}
+}
+
+func (b *basePublisher) write(ctx context.Context, msg kafka.Message) error {
+	if err := b.writer.WriteMessages(ctx, msg); err != nil {
+		return fmt.Errorf("%w: %w", ErrWriterPublish, err)
+	}
+	return nil
+}
+
+func (b *basePublisher) Close() error {
+	if err := b.writer.Close(); err != nil {
+		return fmt.Errorf("%w: %w", ErrWriterClose, err)
+	}
+	return nil
+}
+
+func (p *EventPublisher) Publish(ctx context.Context, event *domain.Event) error {
 	bytes, err := serial.SerializeEvent(event)
 	if err != nil {
 		return err
@@ -54,18 +105,38 @@ func (k *PublisherAdapter) Publish(ctx context.Context, event *domain.Event) err
 		Key:   []byte(event.SourceID().String()),
 	}
 
-	err = k.writer.WriteMessages(ctx, message)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrWriterPublish, err)
-	}
-
-	return nil
+	return p.write(ctx, message)
 }
 
-func (k *PublisherAdapter) Close() error {
-	if err := k.writer.Close(); err != nil {
-		return fmt.Errorf("%w: %w", ErrWriterClose, err)
+func (p *AlertPublisher) Publish(ctx context.Context, alert *domain.Alert) error {
+	bytes, err := serial.SerializeAlert(alert)
+	if err != nil {
+		return err
 	}
 
-	return nil
+	message := kafka.Message{
+		Value: bytes,
+		Key:   []byte(alert.SourceID().String()),
+	}
+
+	return p.write(ctx, message)
+}
+
+func (p *DLQPublisher) Publish(ctx context.Context, dlq *domain.DLQ) error {
+	if dlq == nil {
+		return ErrNullDLQ
+	}
+
+	message := kafka.Message{
+		Value: dlq.Deadletter.Payload,
+		Time:  dlq.Deadletter.Timestamp,
+		Headers: []kafka.Header{
+			{
+				Key:   "dlq-reason",
+				Value: []byte(dlq.Reason),
+			},
+		},
+	}
+
+	return p.write(ctx, message)
 }
