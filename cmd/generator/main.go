@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -11,10 +11,6 @@ import (
 
 	"github.com/CaueTech/metron-engine/internal/application/generator"
 	"github.com/CaueTech/metron-engine/internal/infra/kafka"
-)
-
-var (
-	processLog = "generator"
 )
 
 func getEnv(key, fallback string) string {
@@ -28,9 +24,26 @@ func getEnv(key, fallback string) string {
 	*/
 }
 
+func getDurationEnv(key string, fallback time.Duration) time.Duration {
+	raw, exists := os.LookupEnv(key)
+	if !exists || raw == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		slog.Warn("invalid duration env var, using fallback", "key", key, "value", raw, "fallback", fallback)
+		return fallback
+	}
+	return d
+}
+
 func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
 	rawBrokers := getEnv("KAFKA_BROKERS", "localhost:9092")
 	topic := getEnv("KAFKA_TOPIC", "events")
+	cooldown := getDurationEnv("GENERATOR_COOLDOWN", 1*time.Second)
 
 	brokers := strings.Split(rawBrokers, ",")
 	// This strings.Split() simulates a case where there are multiple Kafka brokers in a cluster, even though the project only needs a single Kafka instance at the moment.
@@ -40,29 +53,33 @@ func main() {
 	// When this function ends, we stop listening to signals.
 	defer stop()
 
-	log.Printf("[MESSAGE - %s] Connecting Kafka in brokers: %v | Topic: %s", processLog, brokers, topic)
+	slog.Info("connecting generator to Kafka", "service", "generator", "brokers", brokers, "topic", topic, "cooldown", cooldown)
 
 	publisher := kafka.NewEventPublisher(brokers, topic)
-	defer publisher.Close()
+	defer func() {
+		if err := publisher.Close(); err != nil {
+			slog.Error("failed to close event publisher", "service", "generator", "error", err)
+		}
+	}()
 
 	service := generator.NewGeneratorService(publisher)
 
 	// Defines the duration for every Event generated (which are posted in Kafka's topic "gen-pool").
-	ticker := time.NewTicker(1 * time.Second)
+	ticker := time.NewTicker(cooldown)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ticker.C:
 			if err := service.Run(ctx); err != nil {
-				log.Printf("[WARNING - %s] - Failed to run generator service: %v\n", processLog, err)
+				slog.Warn("failed to run generator service", "service", "generator", "error", err)
 				continue
 			}
 
-			log.Printf("[MESSAGE - %s] - Event generated and published successfully\n", processLog)
+			slog.Info("event generated and published", "service", "generator")
 
 		case <-ctx.Done():
-			log.Printf("[MESSAGE - %s] - ctx.Done() received, shutting down...", processLog)
+			slog.Info("shutdown signal received, stopping generator", "service", "generator")
 			return
 		}
 	}

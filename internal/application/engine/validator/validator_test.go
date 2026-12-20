@@ -56,6 +56,33 @@ func TestSlidingManager_Eviction(t *testing.T) {
 	}
 }
 
+func TestSlidingManager_RingBufferWraparound(t *testing.T) {
+	const capacity = 4
+	sm := newSlidingManager(capacity)
+
+	ids := make([]uuid.UUID, 12)
+	for i := range ids {
+		ids[i] = uuid.New()
+		if !sm.check(ids[i]) {
+			t.Fatalf("expected unique id[%d] to be accepted", i)
+		}
+	}
+
+	// Only the last `capacity` IDs must still be tracked in seen.
+	if len(sm.seen) != capacity {
+		t.Fatalf("expected seen size %d, got %d", capacity, len(sm.seen))
+	}
+	for i := 8; i < 12; i++ {
+		if sm.check(ids[i]) {
+			t.Errorf("expected recent id[%d] to be rejected as duplicate", i)
+		}
+	}
+	// Earlier IDs must have been evicted across multiple wraparounds.
+	if !sm.check(ids[0]) {
+		t.Errorf("expected evicted id[0] to be accepted again")
+	}
+}
+
 func TestValidatePayload_Rules(t *testing.T) {
 	now := time.Now().UTC()
 	validSourceID := uuid.New()
@@ -136,5 +163,19 @@ func TestValidatePayload_StatefulDeduplication(t *testing.T) {
 	// Reusing the same event ID on the same Validator instance must be rejected as duplicate
 	if err := val.ValidatePayload(event2, now); !errors.Is(err, ErrDuplicateEvent) {
 		t.Fatalf("second event with duplicate ID should return ErrDuplicateEvent, got: %v", err)
+	}
+}
+
+func BenchmarkSlidingManager_SteadyStateEviction(b *testing.B) {
+	sm := newSlidingManager(1000)
+	// Pre-fill window to capacity so every benchmark iteration triggers eviction.
+	for i := 0; i < 1000; i++ {
+		sm.check(uuid.New())
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		sm.check(uuid.New())
 	}
 }

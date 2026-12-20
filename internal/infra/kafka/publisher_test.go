@@ -52,6 +52,9 @@ func TestNewKafkaWriter_Configuration(t *testing.T) {
 	if _, ok := writer.Balancer.(*kafka.Hash); !ok {
 		t.Errorf("Balancer mismatch: expected *kafka.Hash, got %T", writer.Balancer)
 	}
+	if !writer.AllowAutoTopicCreation {
+		t.Errorf("expected AllowAutoTopicCreation to be true")
+	}
 }
 
 func TestEventPublisher_Publish_Success(t *testing.T) {

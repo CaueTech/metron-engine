@@ -48,11 +48,12 @@ type DLQPublisher struct {
 
 func newKafkaWriter(brokers []string, topic string, acks kafka.RequiredAcks) *kafka.Writer {
 	return &kafka.Writer{
-		Addr:         kafka.TCP(brokers...),
-		Topic:        topic,
-		Balancer:     &kafka.Hash{},
-		RequiredAcks: acks,
-		WriteTimeout: 10 * time.Second,
+		Addr:                   kafka.TCP(brokers...),
+		Topic:                  topic,
+		Balancer:               &kafka.Hash{},
+		RequiredAcks:           acks,
+		WriteTimeout:           10 * time.Second,
+		AllowAutoTopicCreation: true,
 	}
 }
 

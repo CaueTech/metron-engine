@@ -12,6 +12,8 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
       KAFKA_PROCESS_ROLES: 'broker,controller'
       KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:29093'
       KAFKA_LISTENERS: 'PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092'
@@ -37,19 +39,22 @@ services:
       KAFKA_TOPIC: gen-pool
       GENERATOR_COOLDOWN: 30s
 
-  # Leaving engine ready but in standby for now
-  # engine:
-  #   build:
-  #     context: .
-  #     dockerfile: build/engine.Dockerfile
-  #   depends_on:
-  #     kafka:
-  #       condition: service_healthy
-  #   environment:
-  #     KAFKA_BROKERS: kafka:29092
-  #     KAFKA_INPUT_TOPIC: gen-pool
-  #     KAFKA_CONSUMER_GROUP: metron-engine
-  #     KAFKA_ALERTS_TOPIC: alerts
-  #     KAFKA_DLQ_TOPIC: dlq
-  #     KAFKA_WARNINGS_TOPIC: warnings
-  #     SLIDING_WINDOW_CAPACITY: 100
+  engine:
+    build:
+      context: .
+      dockerfile: build/engine.Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_INPUT_TOPIC: gen-pool
+      KAFKA_CONSUMER_GROUP: metron-engine
+      KAFKA_ALERTS_TOPIC: alerts
+      KAFKA_DLQ_TOPIC: dlq
+      KAFKA_WARNINGS_TOPIC: warnings
+      SLIDING_WINDOW_CAPACITY: 100
+      AGGREGATOR_WINDOW_DURATION: 1m
+      AGGREGATOR_THRESHOLD: 5
+      AGGREGATOR_EVICTION_INTERVAL: 1m
+      METRICS_LOG_INTERVAL: 30s
