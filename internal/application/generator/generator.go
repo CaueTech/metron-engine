@@ -9,12 +9,24 @@ import (
 	"github.com/CaueTech/metron-engine/internal/domain"
 )
 
+const robotPoolSize = 5
+
 var (
 	ErrInvalidEventType = errors.New("invalid or unknown event type")
 	ErrEmptySourceID = errors.New("source id cannot be empty")
 	// Store last valid ID for chaos generation.
 	lastEventID uuid.UUID
+	// Fixed pool of simulated robot IDs so repeated events can trigger alerts.
+	robotPool = newRobotPool(robotPoolSize)
 )
+
+func newRobotPool(size int) []uuid.UUID {
+	pool := make([]uuid.UUID, size)
+	for i := range pool {
+		pool[i] = uuid.New()
+	}
+	return pool
+}
 
 func initValidator (sourceID uuid.UUID, eventType domain.EventType) (error){
 	if sourceID == uuid.Nil {
@@ -38,7 +50,7 @@ func generateData() (eventID uuid.UUID, sourceID uuid.UUID, eventType domain.Eve
 	validTypesCount := int(domain.MaxEventType) - 1
 
 	eventID = uuid.New()
-	sourceID = uuid.New()
+	sourceID = robotPool[rand.IntN(len(robotPool))]
 	eventType = domain.EventType(rand.IntN(validTypesCount) + 1)
 	timestamp = time.Now().UTC()
 	value = chaosIndex

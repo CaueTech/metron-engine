@@ -54,6 +54,9 @@ func newKafkaWriter(brokers []string, topic string, acks kafka.RequiredAcks) *ka
 		RequiredAcks:           acks,
 		WriteTimeout:           10 * time.Second,
 		AllowAutoTopicCreation: true,
+		// Flush immediately on single-message sequential publishes instead of waiting
+		// for kafka-go's default 1s BatchTimeout.
+		BatchSize: 1,
 	}
 }
 

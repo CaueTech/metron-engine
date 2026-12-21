@@ -55,6 +55,9 @@ func TestNewKafkaWriter_Configuration(t *testing.T) {
 	if !writer.AllowAutoTopicCreation {
 		t.Errorf("expected AllowAutoTopicCreation to be true")
 	}
+	if writer.BatchSize != 1 {
+		t.Errorf("BatchSize mismatch: got %d, want 1", writer.BatchSize)
+	}
 }
 
 func TestEventPublisher_Publish_Success(t *testing.T) {

@@ -27,25 +27,44 @@ services:
       timeout: 5s
       retries: 5
 
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    # Creates 3 partitions per topic with replication factor 1 (1 total copy, matching our single local broker). This means that with this config the system may scale up to 3 instances of the engine, with each partition having 1 replica.
+    command:
+      - |
+        set -e
+        for topic in gen-pool warnings alerts dlq; do
+          kafka-topics --bootstrap-server kafka:29092 \
+            --create --if-not-exists \
+            --topic "$$topic" \
+            --partitions 3 \
+            --replication-factor 1
+        done
+
   generator:
     build:
       context: .
       dockerfile: build/generator.Dockerfile
     depends_on:
-      kafka:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       KAFKA_BROKERS: kafka:29092
       KAFKA_TOPIC: gen-pool
-      GENERATOR_COOLDOWN: 30s
+      GENERATOR_COOLDOWN: 1s
 
   engine:
     build:
       context: .
       dockerfile: build/engine.Dockerfile
+    restart: on-failure
     depends_on:
-      kafka:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       KAFKA_BROKERS: kafka:29092
       KAFKA_INPUT_TOPIC: gen-pool

@@ -81,7 +81,7 @@ func loadConfig() engineConfig {
 	}
 }
 
-func main() {
+func run() error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
@@ -164,8 +164,9 @@ func main() {
 		}
 	}()
 
-	if err := worker.Run(ctx); err != nil {
-		logger.Error("engine worker stopped with error", "error", err)
+	runErr := worker.Run(ctx)
+	if runErr != nil {
+		logger.Error("engine worker stopped with error", "error", runErr)
 	} else {
 		logger.Info("engine worker shut down cleanly")
 	}
@@ -173,4 +174,12 @@ func main() {
 	stopMetrics()
 	metricsWG.Wait()
 	metrics.LogSummary(logger)
+
+	return runErr
+}
+
+func main() {
+	if err := run(); err != nil {
+		os.Exit(1)
+	}
 }
